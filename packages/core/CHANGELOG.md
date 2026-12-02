@@ -1,3 +1,8 @@
+## 1.3.2
+
+- Keep transiently failed events queued with their original message IDs and preserve events added during an in-flight upload.
+- Preserve captured event data and identity when replaying events queued during startup or reset.
+
 ## 1.3.1
 
 - Fixed an unhandled `FileSystemException` (e.g. `No space left on device`, errno 28) when persisting state. Write failures are now reported to the configured error handler as `StorageUnableToWrite`, and the file lock and handle are always released when a write fails.

@@ -1,1 +1,1 @@
-const hightouchVersion = "1.3.1";
+const hightouchVersion = "1.3.2";
