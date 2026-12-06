@@ -43,31 +43,34 @@ def wait_for(read, reason):
 
 
 shutil.copy(Path(__file__).with_name("restore_probe.dart"), app / "lib/restore_probe.dart")
-subprocess.run(["flutter", "build", "apk", "--debug", "-t", "lib/restore_probe.dart"], cwd=app, check=True)
-subprocess.run([adb, "-s", device, "install", "-r", str(app / "build/app/outputs/flutter-apk/app-debug.apk")], check=True)
+subprocess.run(["flutter", "build", "apk", "--release", "-t", "lib/restore_probe.dart"], cwd=app, check=True)
+subprocess.run([adb, "-s", device, "install", "-r", str(app / "build/app/outputs/flutter-apk/app-release.apk")], check=True)
 shell("am", "force-stop", package)
 launch("offer")
 original = shell("pidof", package)
-log = wait_for(lambda: shell("run-as", package, "find", ".", "-name", "delivery-restore.log"),
-               "Missing Dart probe log")
 
 
 def events(pid):
-    return [line.split(" ", 1)[1] for line in shell("run-as", package, "cat", log).splitlines()
-            if line.startswith(pid + " ")]
+    output = shell("logcat", "-d", "--pid=" + pid, "-v", "raw", "flutter:I", "*:S")
+    return [line.removeprefix("DELIVERY_RESTORE ") for line in output.splitlines()
+            if line.startswith("DELIVERY_RESTORE ")]
 
 
-wait_for(lambda: "ready" in events(original), "Cold launch did not finish")
+wait_for(lambda: {"ready", "offer"}.issubset(events(original)), "Cold launch did not deliver the tap")
 assert events(original).count("offer") == 1, events(original)
-shell("input", "keyevent", "KEYCODE_HOME")
 
 
 def kill_background_process():
-    shell("am", "kill", package)
-    return not shell("pidof", package, check=False)
+    shell("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+
+    def kill():
+        shell("am", "kill", package)
+        return not shell("pidof", package, check=False)
+
+    wait_for(kill, "Android did not kill the background process")
 
 
-wait_for(kill_background_process, "Android did not kill the background process")
+kill_background_process()
 launch()
 restored = shell("pidof", package)
 assert restored != original, "Expected a new process"
@@ -76,8 +79,7 @@ assert "offer" not in events(restored), events(restored)
 launch("offer")
 wait_for(lambda: "offer" in events(restored), "Missed the second tap with identical custom data")
 assert events(restored).count("offer") == 1, events(restored)
-shell("input", "keyevent", "KEYCODE_HOME")
-wait_for(kill_background_process, "Android did not kill the restored process")
+kill_background_process()
 launch("inbox")
 reopened = shell("pidof", package)
 wait_for(lambda: "inbox" in events(reopened), "Missed the tap that reopened the saved task")

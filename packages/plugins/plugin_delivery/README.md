@@ -93,7 +93,7 @@ final home = await HightouchDelivery.messages(
 );
 ```
 
-Render `message.content` and `message.customValues` in your widget. Subscribe to `messageChanges` and reload your query on insert, update or removal. Reload on login or logout as well. The query supports location, variant, sort order, limit and expired messages. Use `message(id)` for lookup. `messageCount(query: ...)` counts matching messages up to the query limit.
+Render `message.content` and `message.customValues` in your widget. Listen to `messageChanges` to reload the current user’s query after an insert, update or removal. The stream emits a signal for changes anywhere in the native cache, including syncs that finish after an account switch. Also reload on login and logout. The query supports location, variant, sort order, limit and expired messages. Use `message(id)` for lookup. `messageCount(query: ...)` counts matching messages up to the query limit.
 
 Record each event when the corresponding user interaction happens.
 
@@ -103,7 +103,7 @@ await HightouchDelivery.trackClick(message.messageId, identifier: 'primary');
 await HightouchDelivery.trackDismissed(message.messageId);
 ```
 
-Dismissal suppresses the message on later syncs for the current user. `deleteMessage` and `clearCachedMessages` remove local entries that a later sync may fetch again. `syncMessages` returns the number of changed entries and throws `PlatformException` if the native fetch fails. Configure launch sync, foreground sync, cooldown, storage cap and gateway overrides through the native message config.
+Dismissal suppresses the message on later syncs for the current user. `deleteMessage` and `clearCachedMessages` remove local entries that a later sync may fetch again. A sync requires an identified user, a registered push token and enabled collection. `syncMessages` returns zero when it skips a fetch, otherwise it returns the number of changed entries. It throws `PlatformException` if the native fetch fails. Configure launch sync, foreground sync, cooldown, storage cap and gateway overrides through the native message config.
 
 Subscribe to `pushEvents` early for silent custom data, custom actions and tap data. A tap carrying both a custom action and custom data can emit two events. On iOS, read the custom data from the tap event. On Android, the custom action also carries it, and the tap event arrives when the SDK launches the app. Built-in URL actions use the native URL handler and scheme allowlist. Native handlers can take ownership of custom actions and silent pushes. Use a native silent handler for work that must finish within the OS background deadline. The stream keeps the last 32 events received without a listener in this process. Switching accounts, signing out, or wiping data through the plugin discards queued events.
 
@@ -122,9 +122,9 @@ flutter devices
 python3 integration_test/host/run.py /tmp/hightouch-delivery-test DEVICE_ID
 ```
 
-Use an iOS simulator or an Android 13+ emulator. The iOS runner sends a visible notification through `simctl push` and passes silent and sync payloads through the registered application delegate. Add `--tap-ios` to also verify a notification tap. Allow notifications and tap the “Local offer” banner when the test prompts. The Android runner uses `adb` from PATH or `ANDROID_HOME`, supplies FCM data locally, and exercises the posted notification's content intent.
+Use an iOS simulator or an Android 13+ emulator. The iOS runner sends a visible notification through `simctl push` and passes silent and sync payloads through the registered application delegate. Add `--tap-ios` to also verify a notification tap. Allow notifications and tap the “Local offer” banner when the test prompts. The Android runner uses `adb` from PATH or `ANDROID_HOME`, supplies FCM data locally, and exercises the posted notification’s body tap and background action button.
 
-To test Android process restoration, run the following against the prepared host and an emulator. It opens the app with notification data, backgrounds and kills its process, and checks which taps reach Dart when Android reopens the task.
+To test Android process restoration, run the following against the prepared host and an emulator. It installs a minified release APK, opens it with notification data, kills the background process, and checks which taps reach Dart when Android reopens the task.
 
 ```sh
 python3 integration_test/host/android_restore_test.py /tmp/hightouch-delivery-test emulator-5554

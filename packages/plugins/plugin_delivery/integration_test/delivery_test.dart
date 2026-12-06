@@ -54,7 +54,8 @@ void main() {
                           'messageContext': {'local_attribution': 'campaign-a'}
                         },
                         {
-                          'messageId': 'm2',
+                          'messageId':
+                              started == null ? 'm2' : 'late-alice-only',
                           'locationId': 'home',
                           'priority': 'high',
                           'createdAt': 1700000000
@@ -86,8 +87,9 @@ void main() {
       }
       await request.response.close();
     });
-    final changes = <MessageChange>[];
-    final subscription = HightouchDelivery.messageChanges.listen(changes.add);
+    final changes = <Object?>[];
+    final subscription =
+        HightouchDelivery.messageChanges.cast<Object?>().listen(changes.add);
     addTearDown(subscription.cancel);
     expect(await HightouchDelivery.messagesEnabled, isTrue);
     await HightouchDelivery.setDataCollectionEnabled(true);
@@ -120,7 +122,7 @@ void main() {
             ?.createdAt
             ?.millisecondsSinceEpoch,
         1700000000000);
-    expect(changes.expand((c) => c.insertedIds), contains('m1'));
+    await waitUntil(() => changes.isNotEmpty);
     final all = await HightouchDelivery.messages(
         query: const MessageQuery(limit: 1 << 40));
     expect(all.map((m) => m.messageId), ['m2', 'm1']);
@@ -134,15 +136,22 @@ void main() {
     // Complete Alice's request after Bob signs in. Its rows belong to Alice.
     final started = aliceFetchStarted = Completer<void>();
     final outstanding = HightouchDelivery.syncMessages(force: true);
+    late int beforeAliceResponse;
     try {
       await started.future.timeout(const Duration(seconds: 10));
       await HightouchDelivery.identify('bob');
       expect(await HightouchDelivery.messages(), isEmpty);
+      beforeAliceResponse = changes.length;
     } finally {
       releaseAlice.complete();
     }
-    await outstanding;
+    expect(await outstanding, greaterThan(0));
+    await waitUntil(() => changes.length > beforeAliceResponse);
+    // Native change notifications cover all owners. The bridge signals a
+    // reload without sending Alice's IDs to Bob's listener.
+    expect(changes, everyElement(isNull));
     expect(await HightouchDelivery.message('m1'), isNull);
+    expect(await HightouchDelivery.message('late-alice-only'), isNull);
     await HightouchDelivery.syncMessages(force: true);
     expect(await HightouchDelivery.messages(), isEmpty);
     await HightouchDelivery.identify('alice');
@@ -310,6 +319,29 @@ Future<void> exercisePush(List<dynamic> batches, List<Object?> requests) async {
           e.kind == PushEventKind.tap && e.customData['route'] == 'shop'));
       await waitUntil(() => batches
           .any((e) => e['properties']?['provider_event_type'] == 'opened'));
+      await injectPush({
+        'messageId': 'button-1',
+        'actionButtons': [
+          {
+            'identifier': 'save',
+            'title': 'Save',
+            'openApp': false,
+            'action': {'type': 'saveOffer', 'data': 'offer-7'}
+          }
+        ],
+        'customData': {'route': 'wishlist'}
+      });
+      await inject.invokeMethod<void>('tap', 'Save');
+      await waitUntil(() => events.any((e) =>
+          e.kind == PushEventKind.customAction &&
+          e.buttonIdentifier == 'save' &&
+          e.actionType == 'saveOffer' &&
+          e.actionData == 'offer-7' &&
+          e.customData['route'] == 'wishlist'));
+      await waitUntil(() => batches.any((e) =>
+          e['properties']?['provider_event_type'] == 'opened' &&
+          e['properties']?['message_id'] == 'button-1' &&
+          e['properties']?['action']?['identifier'] == 'save'));
     }
   } finally {
     await subscription.cancel();

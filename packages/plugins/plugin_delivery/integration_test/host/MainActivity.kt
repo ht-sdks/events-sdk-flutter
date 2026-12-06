@@ -31,10 +31,14 @@ class MainActivity : FlutterActivity() {
                 }
                 "tap" -> {
                     val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                    val notification = manager.activeNotifications.firstOrNull { it.notification.contentIntent != null }
-                    if (notification == null) result.error("missing_notification", "Expected a posted notification", null)
+                    val button = call.arguments as? String
+                    val intent = manager.activeNotifications.firstNotNullOfOrNull {
+                        if (button == null) it.notification.contentIntent
+                        else it.notification.actions?.find { action -> action.title.toString() == button }?.actionIntent
+                    }
+                    if (intent == null) result.error("missing_notification", "Expected a posted notification or action", null)
                     else {
-                        notification.notification.contentIntent.send()
+                        intent.send()
                         result.success(null)
                     }
                 }

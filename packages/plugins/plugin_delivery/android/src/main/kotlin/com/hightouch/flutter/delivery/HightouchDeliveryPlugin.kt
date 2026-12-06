@@ -79,10 +79,8 @@ class HightouchDeliveryPlugin : FlutterPlugin, ActivityAware, MethodChannel.Meth
         changes.setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
                 cancelChanges()
-                changeListener = HightouchMessagesListener { change ->
-                    events.success(mapOf("insertedIds" to change.insertedIds, "updatedIds" to change.updatedIds,
-                        "removedIds" to change.removedIds))
-                }.also(HightouchMessages::addListener)
+                changeListener = HightouchMessagesListener { events.success(null) }
+                    .also(HightouchMessages::addListener)
             }
             override fun onCancel(arguments: Any?) = cancelChanges()
         })

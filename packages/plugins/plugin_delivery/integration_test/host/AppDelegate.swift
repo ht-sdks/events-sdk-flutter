@@ -82,7 +82,11 @@ import hightouch_delivery
         withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         lastForegroundTitle = notification.request.content.title
-        completion([.banner, .list])
+        if #available(iOS 14, *) {
+            completion([.banner, .list])
+        } else {
+            completion([.alert])
+        }
     }
 
     override func userNotificationCenter(

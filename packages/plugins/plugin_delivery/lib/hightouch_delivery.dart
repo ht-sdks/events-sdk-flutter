@@ -43,16 +43,10 @@ abstract final class HightouchDelivery {
             (event) => PushEvent._(Map<String, dynamic>.from(event as Map)),
           );
 
-  /// Reload the current user's query when the native cache changes.
-  static final Stream<MessageChange> messageChanges =
-      _changes.receiveBroadcastStream().map((value) {
-    final change = value as Map;
-    return MessageChange(
-      List<String>.from(change['insertedIds'] as List),
-      List<String>.from(change['updatedIds'] as List),
-      List<String>.from(change['removedIds'] as List),
-    );
-  });
+  /// Reload the current user's query when the native cache changes. A sync
+  /// started by the previous user can also trigger a reload after sign-out.
+  static final Stream<void> messageChanges =
+      _changes.receiveBroadcastStream().cast<void>();
 
   static Future<bool> get messagesEnabled async =>
       (await _channel.invokeMethod<bool>('messagesEnabled'))!;
@@ -158,13 +152,6 @@ class HightouchMessage {
     }
     return DateTime.fromMillisecondsSinceEpoch(millis.round(), isUtc: true);
   }
-}
-
-class MessageChange {
-  const MessageChange(this.insertedIds, this.updatedIds, this.removedIds);
-  final List<String> insertedIds;
-  final List<String> updatedIds;
-  final List<String> removedIds;
 }
 
 enum PushEventKind { customAction, silent, tap }

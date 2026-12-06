@@ -25,16 +25,7 @@ public final class HightouchDeliveryPlugin: NSObject, FlutterPlugin, FlutterStre
         changeObserver = NotificationCenter.default.addObserver(
             forName: .hightouchMessagesDidChange,
             object: nil, queue: .main
-        ) { notification in
-            guard
-                let change = notification.userInfo?[HightouchMessages.changeUserInfoKey]
-                    as? HightouchMessagesChange
-            else { return }
-            events([
-                "insertedIds": change.insertedIds, "updatedIds": change.updatedIds,
-                "removedIds": change.removedIds,
-            ])
-        }
+        ) { _ in events(nil) }
         return nil
     }
 
