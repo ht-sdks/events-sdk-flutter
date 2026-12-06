@@ -130,14 +130,12 @@ public final class HightouchDeliveryPlugin: NSObject, FlutterPlugin, FlutterStre
             }
         case "sync":
             HightouchMessages.sync(force: call.arguments as? Bool ?? false) { outcome in
-                DispatchQueue.main.async {
-                    switch outcome {
-                    case .changed(let count): result(count)
-                    case .unchanged: result(0)
-                    case .failed(let error):
-                        result(
-                            FlutterError(code: "sync_failed", message: error.localizedDescription, details: nil))
-                    }
+                switch outcome {
+                case .changed(let count): result(count)
+                case .unchanged: result(0)
+                case .failed(let error):
+                    result(
+                        FlutterError(code: "sync_failed", message: error.localizedDescription, details: nil))
                 }
             }
         case "messagesEnabled": result(HightouchMessages.isInitialized)

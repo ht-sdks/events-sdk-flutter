@@ -28,16 +28,7 @@ android {
     }
 }
 
-repositories {
-    google()
-    mavenCentral()
-    maven {
-        url 'https://jitpack.io'
-        content { includeGroup 'com.github.ht-sdks.events-sdk-kotlin' }
-    }
-}
-
 dependencies {
-    // First commit with the consent, wipe and embedded-message APIs in Swift 2.0.
+    // Maven Central 0.1.0 predates embedded messages and consent.
     api 'com.github.ht-sdks.events-sdk-kotlin:android-push:0de462e750'
 }

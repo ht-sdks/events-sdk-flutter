@@ -1,7 +1,12 @@
 package com.hightouch.flutter.delivery
 
 import com.hightouch.analytics.kotlin.push.HightouchPush
-import com.hightouch.analytics.kotlin.push.messages.*
+import com.hightouch.analytics.kotlin.push.messages.HightouchMessage
+import com.hightouch.analytics.kotlin.push.messages.HightouchMessageQuery
+import com.hightouch.analytics.kotlin.push.messages.HightouchMessageSort
+import com.hightouch.analytics.kotlin.push.messages.HightouchMessages
+import com.hightouch.analytics.kotlin.push.messages.HightouchMessagesListener
+import com.hightouch.analytics.kotlin.push.messages.HightouchSyncOutcome
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -94,10 +99,12 @@ class HightouchDeliveryPlugin : FlutterPlugin, ActivityAware, MethodChannel.Meth
                 "anonymousId" -> result.success(HightouchPush.anonymousId)
                 "collectionEnabled" -> result.success(HightouchPush.isDataCollectionEnabled)
                 "identify" -> {
-                    val id = requireNotNull(call.argument<String>("userId")).also { require(it.isNotBlank()) }
+                    val id = requireNotNull(call.argument<String>("userId"))
+                    require(id.isNotBlank())
                     val traits = call.argument<String>("traits") ?: "{}"
                     val parsed = Json.parseToJsonElement(traits).jsonObject
-                    if (HightouchPush.userId != null && HightouchPush.userId != id) HightouchDeliveryHost.clearPending()
+                    val previous = HightouchPush.userId
+                    if (previous != null && previous != id) HightouchDeliveryHost.clearPending()
                     HightouchPush.identify(id, parsed)
                     result.success(null)
                 }
@@ -157,7 +164,9 @@ class HightouchDeliveryPlugin : FlutterPlugin, ActivityAware, MethodChannel.Meth
 
     private fun query(call: MethodCall) = HightouchMessageQuery(
         locationId = call.argument("locationId"), variantSlug = call.argument("variantSlug"),
-        limit = call.argument("limit"), includeExpired = call.argument<Boolean>("includeExpired") ?: false,
+        // StandardMessageCodec uses Long for Dart integers outside the Int range.
+        limit = call.argument<Number>("limit")?.toLong()?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt(),
+        includeExpired = call.argument<Boolean>("includeExpired") ?: false,
         nowMillis = call.argument<Number>("now")?.toLong(),
         sort = when (call.argument<String>("sort")) {
             "oldestFirst" -> HightouchMessageSort.OLDEST_FIRST

@@ -14,14 +14,15 @@ dependencies:
 
 Use Flutter's Swift Package Manager integration. When installed alongside `hightouch_events`, Flutter also uses CocoaPods for its `flutter_fgbg` dependency. The plugin links the `Hightouch` and `HightouchPush` products from Swift SDK 2.0.0. Add Push Notifications and Background Modes → Remote notifications to the Runner target. Configure the Hightouch push app with APNs credentials for the app’s bundle ID.
 
-Initialize at launch in `AppDelegate.application(_:didFinishLaunchingWithOptions:)`. Use your workspace's Events write key and the Hightouch push app ID. Pass your existing native Analytics instance if you have one. The native Analytics configuration accepts a regional Events API host and the initial data collection preference.
+Initialize at launch in `AppDelegate.application(_:didFinishLaunchingWithOptions:)`. Use your workspace's Events write key and the Hightouch push app ID. Pass your existing native Analytics instance if you have one. If Flutter Events already tracks app lifecycle events, turn off lifecycle tracking on the native delivery client as shown here.
 
 ```swift
 import Hightouch
 import HightouchPush
 import hightouch_delivery
 
-let analytics = Analytics(configuration: Configuration(writeKey: writeKey))
+let analytics = Analytics(configuration: Configuration(writeKey: writeKey)
+    .trackApplicationLifecycleEvents(false))
 var config = HightouchPushConfig(appId: appId)
 config.messages = HightouchMessagesConfig()
 HightouchDeliveryHost.initialize(analytics: analytics, config: config, appDelegate: self)
@@ -54,7 +55,7 @@ The native config also accepts a URL delegate, allowed schemes, token heartbeat 
 
 ## Android
 
-The plugin pins the native Kotlin SDK at `0de462e750`. The published Maven Central version 0.1.0 predates embedded messages and the consent APIs. Add the scoped JitPack repository alongside Google and Maven Central in the app's dependency repositories, including in settings if the project manages repositories centrally.
+The plugin pins the native Kotlin SDK at `0de462e750`. The published Maven Central version 0.1.0 predates embedded messages and the consent APIs. Add JitPack alongside Google and Maven Central in the repositories used by the app and its plugins. For projects with centralized repositories, use `dependencyResolutionManagement.repositories` in `settings.gradle.kts`.
 
 ```kotlin
 maven("https://jitpack.io") {
@@ -104,13 +105,13 @@ await HightouchDelivery.trackDismissed(message.messageId);
 
 Dismissal suppresses the message on later syncs for the current user. `deleteMessage` and `clearCachedMessages` remove local entries that a later sync may fetch again. `syncMessages` returns the number of changed entries and throws `PlatformException` if the native fetch fails. Configure launch sync, foreground sync, cooldown, storage cap and gateway overrides through the native message config.
 
-Subscribe to `pushEvents` early for silent custom data, custom actions and tap data. A tap carrying custom data and a custom action can emit both kinds. Built-in URL actions use the native URL handler and scheme allowlist. Native handlers can take ownership of custom actions and silent pushes. Use a native silent handler for work that must finish within the OS background deadline. The default stream keeps the last 32 push events received before a listener attaches in the current process.
+Subscribe to `pushEvents` early for silent custom data, custom actions and tap data. A tap carrying both a custom action and custom data can emit two events. On iOS, read the custom data from the tap event. On Android, the custom action also carries it, and the tap event arrives when the SDK launches the app. Built-in URL actions use the native URL handler and scheme allowlist. Native handlers can take ownership of custom actions and silent pushes. Use a native silent handler for work that must finish within the OS background deadline. The stream keeps the last 32 events received without a listener in this process. Switching accounts, signing out, or wiping data through the plugin discards queued events.
 
 For opt-in collection, set the default on native Analytics before initialization and on Android's push config as well. Use `setDataCollectionEnabled` for later changes, `isDataCollectionEnabled` to read the stored choice, and `wipeData` to initiate the native device deletion flow.
 
 ## Run the tests locally
 
-The local tests use Flutter 3.50.1. Run these commands from this package in the repository checkout. The host generator needs an empty destination and installs both the Events and Delivery packages. The integration test runs a loopback gateway inside the app and checks real native storage, token and engagement uploads using a fixture write key.
+Run these commands from the delivery package. The test host installs both Events and Delivery in an empty directory. Its local HTTP server records token and engagement uploads.
 
 ```sh
 flutter pub get

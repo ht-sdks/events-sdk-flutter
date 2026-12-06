@@ -1,5 +1,6 @@
 """Prepare a disposable Flutter app with the real native delivery plugins."""
 
+import json
 import plistlib
 import shutil
 import subprocess
@@ -26,20 +27,15 @@ subprocess.run(
     ],
     check=True,
 )
-pubspec = app / "pubspec.yaml"
-dependencies = f"""dependencies:
-  hightouch_events:
-    path: "{core}"
-  hightouch_delivery:
-    path: "{plugin}"
-  flutter:"""
-pubspec.write_text(
-    pubspec.read_text()
-    .replace("dependencies:\n  flutter:", dependencies, 1)
-    .replace(
-        "dev_dependencies:\n",
-        "dev_dependencies:\n  integration_test:\n    sdk: flutter\n",
-    )
+subprocess.run(
+    [
+        "flutter", "pub", "add",
+        "hightouch_events:" + json.dumps({"path": str(core)}),
+        "hightouch_delivery:" + json.dumps({"path": str(plugin)}),
+        "dev:integration_test:" + json.dumps({"sdk": "flutter"}),
+    ],
+    cwd=app,
+    check=True,
 )
 shutil.copy(fixture / "AppDelegate.swift", app / "ios/Runner/AppDelegate.swift")
 plist = app / "ios/Runner/Info.plist"
@@ -76,4 +72,3 @@ gradle.write_text(
 )
 (app / "integration_test").mkdir()
 shutil.copy(plugin / "integration_test/delivery_test.dart", app / "integration_test")
-subprocess.run(["flutter", "pub", "get"], cwd=app, check=True)

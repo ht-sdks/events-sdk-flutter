@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -101,9 +102,14 @@ void main() {
             ?.millisecondsSinceEpoch,
         1700000000000);
     expect(changes.expand((c) => c.insertedIds), contains('m1'));
-    if (const bool.fromEnvironment('INJECT_PUSH')) {
-      await exercisePush(batches, requests);
-    }
+    final all = await HightouchDelivery.messages(
+        query: const MessageQuery(limit: 1 << 40));
+    expect(all.map((m) => m.messageId), ['m2', 'm1']);
+    expect(
+        await HightouchDelivery.messageCount(
+            query: const MessageQuery(limit: -(1 << 40))),
+        2);
+    await exercisePush(batches, requests);
     malformed = true;
     await expectLater(
         HightouchDelivery.syncMessages(force: true),
@@ -120,7 +126,21 @@ void main() {
     expect(await HightouchDelivery.deleteMessage('m2'), isFalse);
     await HightouchDelivery.syncMessages(force: true);
     expect(await HightouchDelivery.messageCount(), 1);
+    // A push received with no Dart listener must not replay under another account.
+    await injectPush({
+      'messageId': 'old-route',
+      'isSilent': true,
+      'customData': {'route': 'alice'}
+    });
     await HightouchDelivery.identify('bob');
+    await injectPush({
+      'messageId': 'new-route',
+      'isSilent': true,
+      'customData': {'route': 'bob'}
+    });
+    final first = await HightouchDelivery.pushEvents.first
+        .timeout(const Duration(seconds: 5));
+    expect(first.customData, {'route': 'bob'});
     expect(await HightouchDelivery.message('m2'), isNull);
     await HightouchDelivery.identify('alice');
     await HightouchDelivery.syncMessages(force: true);
@@ -162,13 +182,14 @@ void main() {
   });
 }
 
-Future<void> waitUntil(bool Function() condition) async {
+Future<void> waitUntil(FutureOr<bool> Function() condition) async {
   final timer = Stopwatch()..start();
-  while (!condition() && timer.elapsed < const Duration(seconds: 25)) {
+  while (!await condition()) {
+    if (timer.elapsed >= const Duration(seconds: 25)) {
+      fail('Timed out waiting for the native delivery callback');
+    }
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
-  expect(condition(), isTrue,
-      reason: 'Timed out waiting for the native delivery callback');
 }
 
 Future<void> exercisePush(List<dynamic> batches, List<Object?> requests) async {
@@ -183,12 +204,9 @@ Future<void> exercisePush(List<dynamic> batches, List<Object?> requests) async {
               'authorize', const bool.fromEnvironment('TAP_IOS')),
           true);
       debugPrint('LOCAL_IOS_PUSH visible');
-      String? title;
-      for (int i = 0; i < 100 && title != 'Local offer'; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        title = await inject.invokeMethod<String>('foregroundTitle');
-      }
-      expect(title, 'Local offer');
+      await waitUntil(() async =>
+          await inject.invokeMethod<String>('foregroundTitle') ==
+          'Local offer');
       if (const bool.fromEnvironment('TAP_IOS')) {
         debugPrint('Tap the Local offer notification in Notification Center');
         await waitUntil(() => events.any((e) =>
@@ -200,59 +218,34 @@ Future<void> exercisePush(List<dynamic> batches, List<Object?> requests) async {
         await waitUntil(() => batches
             .any((e) => e['properties']?['provider_event_type'] == 'opened'));
       }
-      expect(
-          await inject.invokeMethod<bool>('background', {
-            'messageId': 'silent-1',
-            'customData': {'route': 'inbox'}
-          }),
-          true);
     } else {
       debugPrint('LOCAL_ANDROID_GRANT');
-      expect(
-          await inject.invokeMethod<bool>(
-              'fcm',
-              jsonEncode({
-                'messageId': 'silent-1',
-                'isSilent': true,
-                'customData': {'route': 'inbox'}
-              })),
-          true);
+      await waitUntil(() async =>
+          await inject.invokeMethod<bool>('notificationsEnabled') == true);
     }
+    await injectPush({
+      'messageId': 'silent-1',
+      'isSilent': true,
+      'customData': {'route': 'inbox'}
+    });
     await waitUntil(() => events.any((e) =>
         e.kind == PushEventKind.silent && e.customData['route'] == 'inbox'));
     final before = requests.length;
-    if (Platform.isIOS) {
-      expect(
-          await inject.invokeMethod<bool>('background', {
-            'messageId': 'ghost-1',
-            'command': {'verb': 'syncMessages'}
-          }),
-          true);
-    } else {
-      expect(
-          await inject.invokeMethod<bool>(
-              'fcm',
-              jsonEncode({
-                'messageId': 'ghost-1',
-                'command': {'verb': 'syncMessages'}
-              })),
-          true);
-    }
+    await injectPush({
+      'messageId': 'ghost-1',
+      'command': {'verb': 'syncMessages'}
+    });
     await waitUntil(() =>
         requests.length > before &&
         batches.any((e) =>
             e['properties']?['provider_event_type'] == 'delivered' &&
             e['properties']?['sync_reason'] == 'syncMessages'));
     if (Platform.isAndroid) {
-      expect(
-          await inject.invokeMethod<bool>(
-              'fcm',
-              jsonEncode({
-                'messageId': 'tap-1',
-                'defaultAction': {'type': 'viewOffer', 'data': 'offer-7'},
-                'customData': {'route': 'shop'}
-              })),
-          true);
+      await injectPush({
+        'messageId': 'tap-1',
+        'defaultAction': {'type': 'viewOffer', 'data': 'offer-7'},
+        'customData': {'route': 'shop'}
+      });
       await inject.invokeMethod<void>('tap');
       await waitUntil(() => events.any((e) =>
           e.kind == PushEventKind.customAction &&
@@ -267,4 +260,12 @@ Future<void> exercisePush(List<dynamic> batches, List<Object?> requests) async {
   } finally {
     await subscription.cancel();
   }
+}
+
+Future<void> injectPush(Map<String, Object?> payload) async {
+  const channel = MethodChannel('delivery_test/inject');
+  final handled = Platform.isIOS
+      ? await channel.invokeMethod<bool>('background', payload)
+      : await channel.invokeMethod<bool>('fcm', jsonEncode(payload));
+  expect(handled, isTrue);
 }

@@ -15,6 +15,7 @@ object HightouchDeliveryHost {
         private set
     private val main = Handler(Looper.getMainLooper())
     private val seenIntents = java.util.WeakHashMap<Intent, Boolean>()
+    @Volatile private var identityVersion = 0L
     private val pending = ArrayDeque<Map<String, Any?>>()
     private val listeners = mutableSetOf<EventChannel.EventSink>()
 
@@ -50,11 +51,16 @@ object HightouchDeliveryHost {
     }
 
     internal fun cancel(sink: EventChannel.EventSink?) { listeners.remove(sink) }
-    internal fun clearPending() { pending.clear() }
+    internal fun clearPending() {
+        identityVersion++
+        pending.clear()
+    }
 
     private fun emit(event: Map<String, Any?>) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post { emit(event) }
+            // A sign-out can reach the main looper before this FCM callback.
+            val version = identityVersion
+            main.post { if (version == identityVersion) emit(event) }
         } else if (listeners.isEmpty()) {
             if (pending.size == 32) pending.removeFirst()
             pending.addLast(event)

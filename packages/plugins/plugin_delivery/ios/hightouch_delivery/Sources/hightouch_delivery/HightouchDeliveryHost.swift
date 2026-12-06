@@ -6,8 +6,10 @@ import UserNotifications
 /// Initialize in didFinishLaunching, before iOS can deliver a notification or
 /// start Flutter. Native delegates can still be supplied for background work.
 public final class HightouchDeliveryHost: NSObject, HightouchSilentPushDelegate, HightouchCustomActionDelegate {
-    public static let shared = HightouchDeliveryHost()
+    static let shared = HightouchDeliveryHost()
     private(set) static var initialized = false
+    private let identityLock = NSLock()
+    private var identityVersion = 0
     private var pending: [[String: Any]] = []
     private var sinks: [UUID: FlutterEventSink] = [:]
 
@@ -44,7 +46,7 @@ public final class HightouchDeliveryHost: NSObject, HightouchSilentPushDelegate,
     }
 
     public func receive(customData: [String: String]) async {
-        await MainActor.run { emit(["kind": "silent", "customData": customData]) }
+        emit(["kind": "silent", "customData": customData])
     }
 
     public func handle(customAction action: HightouchAction, inContext context: HightouchActionContext) -> Bool {
@@ -57,7 +59,11 @@ public final class HightouchDeliveryHost: NSObject, HightouchSilentPushDelegate,
 
     private func emit(_ event: [String: Any]) {
         if !Thread.isMainThread {
-            DispatchQueue.main.async { self.emit(event) }
+            // A sign-out can reach the main queue before this background callback.
+            let version = identityLock.withLock { identityVersion }
+            DispatchQueue.main.async {
+                if version == self.identityVersion { self.emit(event) }
+            }
         } else if !sinks.isEmpty {
             sinks.values.forEach { $0(event) }
         } else {
@@ -73,7 +79,10 @@ public final class HightouchDeliveryHost: NSObject, HightouchSilentPushDelegate,
     }
 
     func cancel(id: UUID) { sinks.removeValue(forKey: id) }
-    func clearPending() { pending.removeAll() }
+    func clearPending() {
+        identityLock.withLock { identityVersion &+= 1 }
+        pending.removeAll()
+    }
 }
 
 // FlutterAppDelegate advertises the background fetch selector to UIKit only

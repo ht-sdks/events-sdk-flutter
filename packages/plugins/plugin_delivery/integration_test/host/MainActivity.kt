@@ -17,6 +17,10 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, "delivery_test/inject").setMethodCallHandler { call, result ->
             when (call.method) {
+                "notificationsEnabled" -> {
+                    val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                    result.success(manager.areNotificationsEnabled())
+                }
                 "fcm" -> {
                     val message = RemoteMessage.Builder("local-fixture")
                         .setData(mapOf("hightouch" to call.arguments as String, "title" to "Local push")).build()

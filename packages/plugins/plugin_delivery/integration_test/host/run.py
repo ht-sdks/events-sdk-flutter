@@ -24,7 +24,6 @@ process = subprocess.Popen(
         "test",
         "-d",
         device,
-        "--dart-define=INJECT_PUSH=true",
         f"--dart-define=TAP_IOS={'true' if args.tap_ios else 'false'}",
         "integration_test/delivery_test.dart",
         "--reporter",
