@@ -39,6 +39,8 @@ import hightouch_delivery
         let fixture = FlutterMethodChannel(
             name: "delivery_test/inject",
             binaryMessenger: engineBridge.applicationRegistrar.messenger())
+        guard let delivery = engineBridge.pluginRegistry.valuePublished(byPlugin: "HightouchDeliveryPlugin")
+            as? HightouchDeliveryPlugin else { preconditionFailure("Missing registered delivery plugin") }
         fixture.setMethodCallHandler { [weak self] call, result in
             switch call.method {
             case "authorize":
@@ -48,7 +50,7 @@ import hightouch_delivery
                     granted, _ in DispatchQueue.main.async { result(granted) }
                 }
             case "foregroundTitle": result(self?.lastForegroundTitle)
-            case "background":
+            case "background", "backgroundAndLogout":
                 // Exercise FlutterAppDelegate's actual dispatch through the registered
                 // lifecycle delegates. simctl's background fetch action lacks userInfo.
                 guard let payload = call.arguments as? [String: Any],
@@ -65,6 +67,11 @@ import hightouch_delivery
                     UIApplication.shared,
                     didReceiveRemoteNotification: ["aps": ["content-available": 1], "hightouch": payload],
                     fetchCompletionHandler: { outcome in result(outcome != .failed) })
+                if call.method == "backgroundAndLogout" {
+                    // End the session in the same main-thread turn that accepted the push.
+                    let logout = FlutterMethodCall(methodName: "logout", arguments: nil)
+                    delivery.handle(logout) { _ in }
+                }
             default: result(FlutterMethodNotImplemented)
             }
         }

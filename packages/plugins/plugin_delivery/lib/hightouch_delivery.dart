@@ -149,7 +149,11 @@ class HightouchMessage {
   final DateTime? createdAt;
   final DateTime? expiresAt;
   static DateTime? _date(num? millis) {
-    if (millis == null || !millis.isFinite || millis.abs() > 8640000000000000) {
+    const maxMillis = 8640000000000000;
+    if (millis == null ||
+        !millis.isFinite ||
+        millis < -maxMillis ||
+        millis > maxMillis) {
       return null;
     }
     return DateTime.fromMillisecondsSinceEpoch(millis.round(), isUtc: true);

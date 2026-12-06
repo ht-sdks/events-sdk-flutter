@@ -8,6 +8,8 @@ import UserNotifications
 public final class HightouchDeliveryHost: NSObject, HightouchSilentPushDelegate, HightouchCustomActionDelegate {
     static let shared = HightouchDeliveryHost()
     private(set) static var initialized = false
+    // The native SDK calls the silent delegate from a child Task.
+    @TaskLocal private static var receivingIdentity: Int?
     private let identityLock = NSLock()
     private var identityVersion = 0
     private var pending: [[String: Any]] = []
@@ -46,7 +48,10 @@ public final class HightouchDeliveryHost: NSObject, HightouchSilentPushDelegate,
     }
 
     public func receive(customData: [String: String]) async {
-        emit(["kind": "silent", "customData": customData])
+        let version = Self.receivingIdentity ?? identityLock.withLock { identityVersion }
+        await MainActor.run {
+            if version == identityVersion { emit(["kind": "silent", "customData": customData]) }
+        }
     }
 
     public func handle(customAction action: HightouchAction, inContext context: HightouchActionContext) -> Bool {
@@ -104,9 +109,12 @@ extension HightouchDeliveryHost: FlutterApplicationLifeCycleDelegate {
             payload["messageId"] is String
                 || (payload["command"] as? [String: Any])?["verb"] as? String == "syncMessages"
         else { return false }
-        HightouchAppIntegration.application(
-            application, didReceiveRemoteNotification: userInfo,
-            fetchCompletionHandler: completion)
+        let version = identityLock.withLock { identityVersion }
+        Self.$receivingIdentity.withValue(version) {
+            HightouchAppIntegration.application(
+                application, didReceiveRemoteNotification: userInfo,
+                fetchCompletionHandler: completion)
+        }
         return true
     }
 }

@@ -15,7 +15,8 @@ object HightouchDeliveryHost {
         private set
     private val main = Handler(Looper.getMainLooper())
     private val seenIntents = java.util.WeakHashMap<Intent, Boolean>()
-    @Volatile private var identityVersion = 0L
+    @Volatile internal var identityVersion = 0L
+        private set
     private val pending = ArrayDeque<Map<String, Any?>>()
     private val listeners = mutableSetOf<EventChannel.EventSink>()
 
@@ -38,12 +39,14 @@ object HightouchDeliveryHost {
     }
 
     /** Leave the launch intent intact for other handlers and ignore reattachments. */
-    internal fun onNotificationIntent(intent: Intent?) {
+    internal fun onNotificationIntent(intent: Intent?, alreadyHandled: Boolean = false) {
         if (intent == null) return
         val data = HightouchPush.getCustomData(intent) ?: return
-        if (seenIntents.put(intent, true) != null) return
+        if (seenIntents.put(intent, true) != null || alreadyHandled) return
         emit(mapOf("kind" to "tap", "customData" to data))
     }
+
+    internal fun hasHandled(intent: Intent?) = seenIntents.containsKey(intent)
 
     internal fun listen(sink: EventChannel.EventSink) {
         listeners.add(sink)

@@ -54,6 +54,22 @@ void main() {
     expect(message.raw['futureKey'], {'v': 2});
   });
 
+  test('an out-of-range timestamp leaves the rest of the inbox readable',
+      () async {
+    messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => [
+              {
+                'payload': '{"messageId":"old"}',
+                'createdAt': -9223372036854775808
+              },
+              {'payload': '{"messageId":"valid"}', 'createdAt': -1},
+            ]);
+    final rows = await HightouchDelivery.messages();
+    expect(rows.first.createdAt, isNull);
+    expect(rows.last.createdAt?.millisecondsSinceEpoch, -1);
+  });
+
   test('lookup misses stay null and sync failures reach the caller', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'sync') throw PlatformException(code: 'sync_failed');

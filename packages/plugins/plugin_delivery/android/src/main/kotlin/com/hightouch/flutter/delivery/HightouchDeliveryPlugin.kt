@@ -1,5 +1,6 @@
 package com.hightouch.flutter.delivery
 
+import android.os.Bundle
 import com.hightouch.analytics.kotlin.push.HightouchPush
 import com.hightouch.analytics.kotlin.push.messages.HightouchMessage
 import com.hightouch.analytics.kotlin.push.messages.HightouchMessageQuery
@@ -17,8 +18,14 @@ import io.flutter.plugin.common.MethodChannel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-class HightouchDeliveryPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
+class HightouchDeliveryPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler,
+    ActivityPluginBinding.OnSaveInstanceStateListener {
+    private companion object {
+        const val HANDLED_LAUNCH = "com.hightouch.flutter.delivery.handledLaunch"
+    }
+
     private var activity: ActivityPluginBinding? = null
+    private var launchIdentity = 0L
     private val newIntentListener = PluginRegistry.NewIntentListener { intent ->
         HightouchDeliveryHost.onNotificationIntent(intent)
         false
@@ -26,11 +33,31 @@ class HightouchDeliveryPlugin : FlutterPlugin, ActivityAware, MethodChannel.Meth
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding
+        launchIdentity = HightouchDeliveryHost.identityVersion
         binding.addOnNewIntentListener(newIntentListener)
-        HightouchDeliveryHost.onNotificationIntent(binding.activity.intent)
+        binding.addOnSaveStateListener(this)
+        // Flutter restores plugin state after attaching the activity. An engine
+        // attached to an already running activity may get no restoration callback.
+        binding.activity.window.decorView.post {
+            if (activity === binding) handleLaunchIntent(restored = false)
+        }
+    }
+
+    override fun onRestoreInstanceState(bundle: Bundle?) {
+        handleLaunchIntent(restored = bundle?.getBoolean(HANDLED_LAUNCH) == true)
+    }
+
+    private fun handleLaunchIntent(restored: Boolean) {
+        val discard = restored || launchIdentity != HightouchDeliveryHost.identityVersion
+        HightouchDeliveryHost.onNotificationIntent(activity?.activity?.intent, alreadyHandled = discard)
+    }
+
+    override fun onSaveInstanceState(bundle: Bundle) {
+        bundle.putBoolean(HANDLED_LAUNCH, HightouchDeliveryHost.hasHandled(activity?.activity?.intent))
     }
 
     override fun onDetachedFromActivity() {
+        activity?.removeOnSaveStateListener(this)
         activity?.removeOnNewIntentListener(newIntentListener)
         activity = null
     }
@@ -136,7 +163,13 @@ class HightouchDeliveryPlugin : FlutterPlugin, ActivityAware, MethodChannel.Meth
                 }
                 "message" -> result.success(HightouchMessages.message(call.arguments as String)?.let(::encode))
                 "messagesEnabled" -> result.success(HightouchMessages.isInitialized)
-                "messageCount" -> result.success(HightouchMessages.messageCount(query(call)))
+                "messageCount" -> {
+                    val query = query(call)
+                    val count = HightouchMessages.messageCount(query)
+                    // The Kotlin SDK counts every match, even when the query has a limit.
+                    val limit = query.limit ?: 0
+                    result.success(if (limit > 0) minOf(count, limit) else count)
+                }
                 "clearMessages" -> HightouchMessages.clearCachedMessages { result.success(it) }
                 "deleteMessage" -> HightouchMessages.deleteMessage(call.arguments as String) { result.success(it) }
                 "trackClick" -> {

@@ -93,7 +93,7 @@ final home = await HightouchDelivery.messages(
 );
 ```
 
-Render `message.content` and `message.customValues` in your widget. Subscribe to `messageChanges` and reload your query on insert, update or removal. Reload on login or logout as well. The query supports location, variant, sort order, limit and expired messages. Use `message(id)` and `messageCount(query: ...)` for lookup and count.
+Render `message.content` and `message.customValues` in your widget. Subscribe to `messageChanges` and reload your query on insert, update or removal. Reload on login or logout as well. The query supports location, variant, sort order, limit and expired messages. Use `message(id)` for lookup. `messageCount(query: ...)` counts matching messages up to the query limit.
 
 Record each event when the corresponding user interaction happens.
 
@@ -123,3 +123,9 @@ python3 integration_test/host/run.py /tmp/hightouch-delivery-test DEVICE_ID
 ```
 
 Use an iOS simulator or an Android 13+ emulator. The iOS runner sends a visible notification through `simctl push` and passes silent and sync payloads through the registered application delegate. Add `--tap-ios` to also verify a notification tap. Allow notifications and tap the “Local offer” banner when the test prompts. The Android runner uses `adb` from PATH or `ANDROID_HOME`, supplies FCM data locally, and exercises the posted notification's content intent.
+
+To test Android process restoration, run the following against the prepared host and an emulator. It opens the app with notification data, backgrounds and kills its process, and checks which taps reach Dart when Android reopens the task.
+
+```sh
+python3 integration_test/host/android_restore_test.py /tmp/hightouch-delivery-test emulator-5554
+```

@@ -14,11 +14,14 @@ void main() {
       'native registration, message sync, engagement, identity and consent',
       (tester) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 18749);
-    addTearDown(() => server.close(force: true));
+    addTearDown(server.close);
     final batches = <dynamic>[];
     final requests = <(String?, String?, String?)>[];
     var malformed = false;
+    Completer<void>? aliceFetchStarted;
+    final releaseAlice = Completer<void>();
     server.listen((request) async {
+      request.response.persistentConnection = false;
       if (request.uri.path == '/v1/inapp/messages') {
         final user = request.headers.value('x-hightouch-user-id');
         requests.add((
@@ -26,6 +29,12 @@ void main() {
           request.headers.value('x-hightouch-device-token'),
           request.headers.value('authorization')
         ));
+        final started = aliceFetchStarted;
+        if (user == 'alice' && started != null) {
+          aliceFetchStarted = null;
+          started.complete();
+          await releaseAlice.future;
+        }
         request.response.headers.contentType = ContentType.json;
         request.response.write(jsonEncode(malformed
             ? {'bad': true}
@@ -54,8 +63,18 @@ void main() {
                     : []
               }));
       } else if (request.uri.path.endsWith('/batch')) {
-        final bytes = await request
-            .fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+        final bytes = <int>[];
+        try {
+          await request.forEach(bytes.addAll);
+        } on HttpException {
+          // A canceled upload has no complete batch for the server to record.
+          return;
+        }
+        if (bytes.isEmpty) {
+          request.response.statusCode = HttpStatus.badRequest;
+          await request.response.close();
+          return;
+        }
         final body = jsonDecode(utf8.decode(
             bytes.length > 1 && bytes[0] == 31 && bytes[1] == 139
                 ? gzip.decode(bytes)
@@ -109,6 +128,26 @@ void main() {
         await HightouchDelivery.messageCount(
             query: const MessageQuery(limit: -(1 << 40))),
         2);
+    const limited = MessageQuery(locationId: 'home', limit: 1);
+    expect(await HightouchDelivery.messageCount(query: limited),
+        (await HightouchDelivery.messages(query: limited)).length);
+    // Complete Alice's request after Bob signs in. Its rows belong to Alice.
+    final started = aliceFetchStarted = Completer<void>();
+    final outstanding = HightouchDelivery.syncMessages(force: true);
+    try {
+      await started.future.timeout(const Duration(seconds: 10));
+      await HightouchDelivery.identify('bob');
+      expect(await HightouchDelivery.messages(), isEmpty);
+    } finally {
+      releaseAlice.complete();
+    }
+    await outstanding;
+    expect(await HightouchDelivery.message('m1'), isNull);
+    await HightouchDelivery.syncMessages(force: true);
+    expect(await HightouchDelivery.messages(), isEmpty);
+    await HightouchDelivery.identify('alice');
+    await HightouchDelivery.syncMessages(force: true);
+    expect(await HightouchDelivery.messageCount(), 2);
     await exercisePush(batches, requests);
     malformed = true;
     await expectLater(
@@ -142,6 +181,21 @@ void main() {
         .timeout(const Duration(seconds: 5));
     expect(first.customData, {'route': 'bob'});
     expect(await HightouchDelivery.message('m2'), isNull);
+    if (Platform.isIOS) {
+      await const MethodChannel('delivery_test/inject')
+          .invokeMethod<void>('backgroundAndLogout', {
+        'messageId': 'signout',
+        'customData': {'route': 'signed-out-user'}
+      });
+      await injectPush({
+        'messageId': 'post-logout',
+        'customData': {'route': 'anonymous'}
+      });
+      final next = await HightouchDelivery.pushEvents.first
+          .timeout(const Duration(seconds: 5));
+      expect(next.customData, {'route': 'anonymous'});
+    }
+
     await HightouchDelivery.identify('alice');
     await HightouchDelivery.syncMessages(force: true);
     expect(await HightouchDelivery.clearCachedMessages(), 1);
