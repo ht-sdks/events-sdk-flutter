@@ -4,11 +4,21 @@ import 'package:hightouch_events_plugin_advertising_id/plugin_advertising_id.dar
 import 'package:hightouch_events_plugin_idfa/plugin_idfa.dart' show PluginIdfa;
 
 void main() {
-  runApp(const MyApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  final events = createClient(
+    Configuration("WRITE_KEY", debug: true, trackApplicationLifecycleEvents: true),
+  );
+  events.addPlugin(PluginAdvertisingId());
+  events.addPlugin(PluginIdfa());
+  runApp(MyApp(onIncrement: (previous) {
+    events.track("Increment", properties: {"prev": previous});
+  }));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, required this.onIncrement});
+
+  final ValueChanged<int> onIncrement;
 
   // This widget is the root of your application.
   @override
@@ -34,13 +44,15 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: MyHomePage(title: 'Flutter Demo Home Page', onIncrement: onIncrement),
     );
   }
 }
 
 class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
+  const MyHomePage({super.key, required this.title, required this.onIncrement});
+
+  final ValueChanged<int> onIncrement;
 
   // This widget is the home page of your application. It is stateful, meaning
   // that it has a State object (defined below) that contains fields that affect
@@ -58,13 +70,10 @@ class MyHomePage extends StatefulWidget {
 }
 
 class _MyHomePageState extends State<MyHomePage> {
-  final htevents =
-      createClient(Configuration("WRITE_KEY", debug: true, trackApplicationLifecycleEvents: true));
-
   int _counter = 0;
 
   void _incrementCounter() {
-    htevents.track("Increment", properties: {"prev": _counter});
+    widget.onIncrement(_counter);
 
     setState(() {
       // This call to setState tells the Flutter framework that something has
@@ -74,14 +83,6 @@ class _MyHomePageState extends State<MyHomePage> {
       // called again, and so nothing would appear to happen.
       _counter++;
     });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-
-    htevents.addPlugin(PluginAdvertisingId());
-    htevents.addPlugin(PluginIdfa());
   }
 
   @override

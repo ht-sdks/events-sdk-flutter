@@ -1,0 +1,270 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hightouch_delivery/hightouch_delivery.dart';
+import 'package:integration_test/integration_test.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+      'native registration, message sync, engagement, identity and consent',
+      (tester) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 18749);
+    addTearDown(() => server.close(force: true));
+    final batches = <dynamic>[];
+    final requests = <(String?, String?, String?)>[];
+    var malformed = false;
+    server.listen((request) async {
+      if (request.uri.path == '/v1/inapp/messages') {
+        final user = request.headers.value('x-hightouch-user-id');
+        requests.add((
+          user,
+          request.headers.value('x-hightouch-device-token'),
+          request.headers.value('authorization')
+        ));
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode(malformed
+            ? {'bad': true}
+            : {
+                'messages': user == 'alice'
+                    ? [
+                        {
+                          'messageId': 'm1',
+                          'locationId': 'home',
+                          'variantSlug': 'blue',
+                          'priority': 'low',
+                          'createdAt': '2026-01-01T00:00:00Z',
+                          'content': {
+                            'nested': [true, 3]
+                          },
+                          'customValues': {'vip': true},
+                          'messageContext': {'local_attribution': 'campaign-a'}
+                        },
+                        {
+                          'messageId': 'm2',
+                          'locationId': 'home',
+                          'priority': 'high',
+                          'createdAt': 1700000000
+                        },
+                      ]
+                    : []
+              }));
+      } else if (request.uri.path.endsWith('/batch')) {
+        final bytes = await request
+            .fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+        final body = jsonDecode(utf8.decode(
+            bytes.length > 1 && bytes[0] == 31 && bytes[1] == 139
+                ? gzip.decode(bytes)
+                : bytes));
+        batches.addAll(body['batch'] as List);
+        request.response.write('{}');
+      } else {
+        request.response.write('{}');
+      }
+      await request.response.close();
+    });
+    final changes = <MessageChange>[];
+    final subscription = HightouchDelivery.messageChanges.listen(changes.add);
+    addTearDown(subscription.cancel);
+    expect(await HightouchDelivery.messagesEnabled, isTrue);
+    await HightouchDelivery.setDataCollectionEnabled(true);
+    await HightouchDelivery.logout();
+    await HightouchDelivery.identify('alice', traits: {'tier': 'gold'});
+    await HightouchDelivery.clearCachedMessages();
+    final token = Platform.isIOS ? '0a0b001122' : 'Local:Case-Sensitive_FCM';
+    await HightouchDelivery.registerToken(token);
+    expect(await HightouchDelivery.userId, 'alice');
+    expect(await HightouchDelivery.anonymousId, isNotEmpty);
+    await HightouchDelivery.syncMessages(force: true);
+    final aliceFetch = requests.lastWhere((entry) => entry.$1 == 'alice');
+    expect(aliceFetch.$2, token);
+    expect(aliceFetch.$3,
+        'Basic ${base64Encode(utf8.encode('local-write-key:'))}');
+    expect(await HightouchDelivery.messageCount(), 2);
+    expect((await HightouchDelivery.messages()).map((m) => m.messageId),
+        ['m2', 'm1']);
+    final message = (await HightouchDelivery.messages(
+            query: const MessageQuery(
+                locationId: 'home', variantSlug: 'blue', limit: 1)))
+        .single;
+    expect(message.content, {
+      'nested': [true, 3]
+    });
+    expect(message.customValues, {'vip': true});
+    expect((await HightouchDelivery.message('m1'))?.createdAt?.isUtc, true);
+    expect(
+        (await HightouchDelivery.message('m2'))
+            ?.createdAt
+            ?.millisecondsSinceEpoch,
+        1700000000000);
+    expect(changes.expand((c) => c.insertedIds), contains('m1'));
+    if (const bool.fromEnvironment('INJECT_PUSH')) {
+      await exercisePush(batches, requests);
+    }
+    malformed = true;
+    await expectLater(
+        HightouchDelivery.syncMessages(force: true),
+        throwsA(isA<PlatformException>()
+            .having((e) => e.code, 'code', 'sync_failed')));
+    expect(await HightouchDelivery.messageCount(), 2);
+    malformed = false;
+    await HightouchDelivery.trackImpression('m1');
+    await HightouchDelivery.trackClick('m1', identifier: 'cta');
+    await HightouchDelivery.trackDismissed('m1');
+    await HightouchDelivery.syncMessages(force: true);
+    expect(await HightouchDelivery.message('m1'), isNull);
+    expect(await HightouchDelivery.deleteMessage('m2'), isTrue);
+    expect(await HightouchDelivery.deleteMessage('m2'), isFalse);
+    await HightouchDelivery.syncMessages(force: true);
+    expect(await HightouchDelivery.messageCount(), 1);
+    await HightouchDelivery.identify('bob');
+    expect(await HightouchDelivery.message('m2'), isNull);
+    await HightouchDelivery.identify('alice');
+    await HightouchDelivery.syncMessages(force: true);
+    expect(await HightouchDelivery.clearCachedMessages(), 1);
+    await HightouchDelivery.identify('bob');
+    expect(await HightouchDelivery.messageCount(), 0);
+    // Identify starts a native sync. Finish that work before measuring whether
+    // a new sync with collection disabled makes a gateway request.
+    await HightouchDelivery.syncMessages(force: true);
+    await HightouchDelivery.setDataCollectionEnabled(false);
+    expect(await HightouchDelivery.isDataCollectionEnabled, isFalse);
+    final before = requests.length;
+    expect(await HightouchDelivery.syncMessages(force: true), 0);
+    expect(requests.length, before);
+    await HightouchDelivery.wipeData();
+    expect(await HightouchDelivery.userId, isNull);
+    if (Platform.isIOS) {
+      await HightouchDelivery.resetBadge();
+    }
+    await waitUntil(() => batches
+        .any((e) => e['properties']?['provider_event_type'] == 'deleted'));
+    final tokens = batches.where((e) =>
+        e['event'] == 'CEP Push Token Events' &&
+        e['properties']['token'] == token);
+    expect(tokens.map((e) => e['properties']['provider_event_type']),
+        containsAll(['registered', 'disabled', 'deleted']));
+    final attributed = batches
+        .map((e) => e['properties'])
+        .whereType<Map>()
+        .where((p) => p['local_attribution'] == 'campaign-a')
+        .toList();
+    expect(attributed.map((p) => p['provider_event_type']),
+        containsAll(['displayed', 'clicked', 'dismissed']));
+    expect(
+        attributed.firstWhere(
+                (p) => p['provider_event_type'] == 'clicked')['action']
+            ['identifier'],
+        'cta');
+  });
+}
+
+Future<void> waitUntil(bool Function() condition) async {
+  final timer = Stopwatch()..start();
+  while (!condition() && timer.elapsed < const Duration(seconds: 25)) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  expect(condition(), isTrue,
+      reason: 'Timed out waiting for the native delivery callback');
+}
+
+Future<void> exercisePush(List<dynamic> batches, List<Object?> requests) async {
+  const inject = MethodChannel('delivery_test/inject');
+  final events = <PushEvent>[];
+  final subscription = HightouchDelivery.pushEvents.listen(events.add);
+  try {
+    if (Platform.isIOS) {
+      debugPrint('Requesting fixture notification authorization');
+      expect(
+          await inject.invokeMethod<bool>(
+              'authorize', const bool.fromEnvironment('TAP_IOS')),
+          true);
+      debugPrint('LOCAL_IOS_PUSH visible');
+      String? title;
+      for (int i = 0; i < 100 && title != 'Local offer'; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        title = await inject.invokeMethod<String>('foregroundTitle');
+      }
+      expect(title, 'Local offer');
+      if (const bool.fromEnvironment('TAP_IOS')) {
+        debugPrint('Tap the Local offer notification in Notification Center');
+        await waitUntil(() => events.any((e) =>
+            e.kind == PushEventKind.tap && e.customData['route'] == 'shop'));
+        await waitUntil(() => events.any((e) =>
+            e.kind == PushEventKind.customAction &&
+            e.actionType == 'viewOffer' &&
+            e.actionData == 'offer-7'));
+        await waitUntil(() => batches
+            .any((e) => e['properties']?['provider_event_type'] == 'opened'));
+      }
+      expect(
+          await inject.invokeMethod<bool>('background', {
+            'messageId': 'silent-1',
+            'customData': {'route': 'inbox'}
+          }),
+          true);
+    } else {
+      debugPrint('LOCAL_ANDROID_GRANT');
+      expect(
+          await inject.invokeMethod<bool>(
+              'fcm',
+              jsonEncode({
+                'messageId': 'silent-1',
+                'isSilent': true,
+                'customData': {'route': 'inbox'}
+              })),
+          true);
+    }
+    await waitUntil(() => events.any((e) =>
+        e.kind == PushEventKind.silent && e.customData['route'] == 'inbox'));
+    final before = requests.length;
+    if (Platform.isIOS) {
+      expect(
+          await inject.invokeMethod<bool>('background', {
+            'messageId': 'ghost-1',
+            'command': {'verb': 'syncMessages'}
+          }),
+          true);
+    } else {
+      expect(
+          await inject.invokeMethod<bool>(
+              'fcm',
+              jsonEncode({
+                'messageId': 'ghost-1',
+                'command': {'verb': 'syncMessages'}
+              })),
+          true);
+    }
+    await waitUntil(() =>
+        requests.length > before &&
+        batches.any((e) =>
+            e['properties']?['provider_event_type'] == 'delivered' &&
+            e['properties']?['sync_reason'] == 'syncMessages'));
+    if (Platform.isAndroid) {
+      expect(
+          await inject.invokeMethod<bool>(
+              'fcm',
+              jsonEncode({
+                'messageId': 'tap-1',
+                'defaultAction': {'type': 'viewOffer', 'data': 'offer-7'},
+                'customData': {'route': 'shop'}
+              })),
+          true);
+      await inject.invokeMethod<void>('tap');
+      await waitUntil(() => events.any((e) =>
+          e.kind == PushEventKind.customAction &&
+          e.actionType == 'viewOffer' &&
+          e.actionData == 'offer-7' &&
+          e.customData['route'] == 'shop'));
+      await waitUntil(() => events.any((e) =>
+          e.kind == PushEventKind.tap && e.customData['route'] == 'shop'));
+      await waitUntil(() => batches
+          .any((e) => e['properties']?['provider_event_type'] == 'opened'));
+    }
+  } finally {
+    await subscription.cancel();
+  }
+}

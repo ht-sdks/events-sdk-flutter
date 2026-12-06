@@ -1,0 +1,43 @@
+group 'com.hightouch.flutter.delivery'
+version '0.1.0'
+
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.7.3'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'
+    }
+}
+
+apply plugin: 'com.android.library'
+if (com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger() < 9) {
+    pluginManager.apply('org.jetbrains.kotlin.android')
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile).configureEach {
+    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+}
+
+android {
+    namespace 'com.hightouch.flutter.delivery'
+    compileSdk 36
+    defaultConfig { minSdk 24 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+    maven {
+        url 'https://jitpack.io'
+        content { includeGroup 'com.github.ht-sdks.events-sdk-kotlin' }
+    }
+}
+
+dependencies {
+    // First commit with the consent, wipe and embedded-message APIs in Swift 2.0.
+    api 'com.github.ht-sdks.events-sdk-kotlin:android-push:0de462e750'
+}

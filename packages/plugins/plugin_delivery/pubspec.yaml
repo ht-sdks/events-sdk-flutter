@@ -1,0 +1,24 @@
+name: hightouch_delivery
+description: Hightouch push notifications and embedded in-app messages for Flutter on iOS and Android.
+version: 0.1.0
+repository: https://github.com/ht-sdks/events-sdk-flutter/tree/main/packages/plugins/plugin_delivery
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+  flutter: '>=3.44.0'
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.hightouch.flutter.delivery
+        pluginClass: HightouchDeliveryPlugin
+      ios:
+        pluginClass: HightouchDeliveryPlugin
