@@ -1,4 +1,4 @@
-"""Check notification taps across process death in the disposable Android host."""
+"""Check notification taps, process restoration and rich images in a release APK."""
 
 import json
 import os
@@ -84,4 +84,17 @@ launch("inbox")
 reopened = shell("pidof", package)
 wait_for(lambda: "inbox" in events(reopened), "Missed the tap that reopened the saved task")
 assert events(reopened).count("inbox") == 1 and "offer" not in events(reopened), events(reopened)
-print("Cold launch, task restoration and fresh notification taps passed.")
+
+shell("pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
+launch("test-rich-push")
+
+
+def rich_notification():
+    keys = shell("cmd", "notification", "list").splitlines()
+    return next((key for key in keys if f"|{package}|" in key and f"|release-media-{reopened}|" in key), None)
+
+
+key = wait_for(rich_notification, "WorkManager did not post the rich notification")
+assert "BigPictureStyle" in shell("cmd", "notification", "get", key), "Notification has no image"
+shell("am", "force-stop", package)
+print("Cold launch, task restoration, fresh taps and rich notification rendering passed.")

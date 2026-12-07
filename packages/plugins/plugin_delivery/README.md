@@ -55,7 +55,7 @@ The native config also accepts a URL delegate, allowed schemes, token heartbeat 
 
 ## Android
 
-The plugin pins the native Kotlin SDK at `0de462e750`. The published Maven Central version 0.1.0 predates embedded messages and the consent APIs. Add JitPack alongside Google and Maven Central in the repositories used by the app and its plugins. For projects with centralized repositories, use `dependencyResolutionManagement.repositories` in `settings.gradle.kts`.
+The plugin pins the native Kotlin SDK at `0de462e750`. The published Maven Central version 0.1.0 predates embedded messages and the consent APIs. The plugin requires WorkManager 2.11.2 or later so minified apps can start the worker that displays image notifications. Add JitPack alongside Google and Maven Central in the repositories used by the app and its plugins. For projects with centralized repositories, use `dependencyResolutionManagement.repositories` in `settings.gradle.kts`.
 
 ```kotlin
 maven("https://jitpack.io") {
@@ -124,7 +124,7 @@ python3 integration_test/host/run.py /tmp/hightouch-delivery-test DEVICE_ID
 
 Use an iOS simulator or an Android 13+ emulator. The iOS runner sends a visible notification through `simctl push` and passes silent and sync payloads through the registered application delegate. Add `--tap-ios` to also verify a notification tap. Allow notifications and tap the “Local offer” banner when the test prompts. The Android runner uses `adb` from PATH or `ANDROID_HOME`, supplies FCM data locally, and exercises the posted notification’s body tap and background action button.
 
-To test Android process restoration, run the following against the prepared host and an emulator. It installs a minified release APK, opens it with notification data, kills the background process, and checks which taps reach Dart when Android reopens the task.
+To test Android process restoration, run the following against the prepared host and an emulator. It installs a minified release APK, opens it with notification data, kills the background process, and checks which taps reach Dart when Android reopens the task. It also serves an image on the emulator and checks that Android posts a picture notification.
 
 ```sh
 python3 integration_test/host/android_restore_test.py /tmp/hightouch-delivery-test emulator-5554
