@@ -26,6 +26,10 @@ The main [`hightouch_events`](http://pub.dev/packages/hightouch_events) package.
 
 [Docs](packages/plugins/plugin_appsflyer#readme)
 
+### Push and in-app messages (`hightouch_delivery`)
+
+[Setup and local tests for iOS and Android](packages/plugins/plugin_delivery#readme)
+
 ### Firebase (`hightouch_events_plugin_firebase`)
 
 [Docs](packages/plugins/plugin_firebase#readme)

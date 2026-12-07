@@ -13,7 +13,8 @@ import 'package:example/main.dart';
 void main() {
   testWidgets('Counter increments smoke test', (WidgetTester tester) async {
     // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+    final increments = <int>[];
+    await tester.pumpWidget(MyApp(onIncrement: increments.add));
 
     // Verify that our counter starts at 0.
     expect(find.text('0'), findsOneWidget);
@@ -24,6 +25,7 @@ void main() {
     await tester.pump();
 
     // Verify that our counter has incremented.
+    expect(increments, [0]);
     expect(find.text('0'), findsNothing);
     expect(find.text('1'), findsOneWidget);
   });
